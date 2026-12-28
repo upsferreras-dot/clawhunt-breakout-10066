@@ -1,0 +1,33 @@
+{
+  "name": "第 1 关 · 彩虹桥",
+  "cols": 12,
+  "legend": {
+    ".": "空",
+    "R/O/Y/G/B/I/V": "彩虹一击砖(10分)",
+    "H": "硬砖两击(5+20分)",
+    "X": "钢砖不可破",
+    "l": "一击砖+掉激光",
+    "w": "一击砖+掉加宽",
+    "m": "一击砖+掉多球"
+  },
+  "rows": [
+    "RRRRRRRRRRRR",
+    "OOOOOlOOOOOO",
+    "YYYYYYYYYYYY",
+    "GGGGGwGGGGGG",
+    "BBBBBBBBBBBB",
+    "IIIIImIIIIII",
+    "VVVVVVVVVVVV"
+  ],
+  "stats": {
+    "total": 84,
+    "breakable": 84,
+    "hard": 0,
+    "steel": 0,
+    "drops": [
+      "laser",
+      "wide",
+      "multi"
+    ]
+  }
+}

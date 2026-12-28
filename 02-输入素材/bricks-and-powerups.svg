@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="220" viewBox="0 0 480 220">
+  <!-- 原创自绘：砖块与道具图例 -->
+  <rect width="480" height="220" fill="#101736"/>
+  <g font-family="sans-serif" font-size="13" fill="#c4cdf5" text-anchor="middle">
+    <rect x="30" y="30" width="72" height="26" rx="5" fill="#ff5a5a"/>
+    <text x="66" y="76">彩虹砖 一击 10分</text>
+    <rect x="140" y="30" width="72" height="26" rx="5" fill="#7d8fb3"/>
+    <path d="M152 34 L166 44 L158 53 M166 44 L182 37" stroke="#141c45" stroke-width="2" fill="none"/>
+    <text x="176" y="76">硬砖 两击 5+20分</text>
+    <rect x="250" y="30" width="72" height="26" rx="5" fill="#3a4152"/>
+    <rect x="258" y="36" width="56" height="14" fill="none" stroke="#aab4c8"/>
+    <text x="286" y="76">钢砖 不可破</text>
+    <rect x="360" y="30" width="72" height="26" rx="5" fill="#ffd9ec"/>
+    <text x="396" y="48" font-weight="bold" fill="#8a2a5b">L / W / M</text>
+    <text x="396" y="76">道具砖 掉道具</text>
+    <circle cx="90" cy="130" r="17" fill="#ff6b9d"/><text x="90" y="136" font-weight="bold" fill="#141c45">L</text>
+    <text x="90" y="168">激光 10秒 双束</text>
+    <circle cx="240" cy="130" r="17" fill="#4dd2ff"/><text x="240" y="136" font-weight="bold" fill="#141c45">W</text>
+    <text x="240" y="168">加宽 12秒 84→134</text>
+    <circle cx="390" cy="130" r="17" fill="#ffe14d"/><text x="390" y="136" font-weight="bold" fill="#141c45">M</text>
+    <text x="390" y="168">多球 一变三 上限6</text>
+  </g>
+</svg>

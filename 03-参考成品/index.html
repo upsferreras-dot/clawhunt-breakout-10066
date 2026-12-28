@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>打砖块·彩虹关卡</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0b1026;color:#eef1ff;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:14px 10px 22px}
+  h1{font-size:22px;letter-spacing:2px;margin-bottom:4px}
+  h1 .rb{background:linear-gradient(90deg,#ff5a5a,#ffb84d,#ffe14d,#5ad66f,#4db8ff,#8a6bff);
+         -webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{font-size:12px;color:#9aa6d8;margin-bottom:10px}
+  #hud{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:8px;font-size:13px}
+  .chip{background:#18204a;border:1px solid #2c3a7d;border-radius:999px;padding:4px 12px;min-width:86px;text-align:center}
+  .chip b{color:#ffe14d;font-variant-numeric:tabular-nums}
+  #wrap{position:relative;width:min(480px,96vw)}
+  canvas{display:block;width:100%;height:auto;border-radius:14px;background:#101736;
+         box-shadow:0 14px 44px rgba(0,0,0,.55),inset 0 0 0 1px #2c3a7d;touch-action:none;cursor:pointer}
+  #overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+           gap:12px;background:rgba(8,12,34,.72);border-radius:14px;text-align:center;padding:20px}
+  #overlay.hidden{display:none}
+  #ovTitle{font-size:30px;letter-spacing:3px}
+  #ovText{font-size:14px;color:#c4cdf5;line-height:1.7;white-space:pre-line}
+  button{background:linear-gradient(180deg,#4d7cff,#2f56d6);color:#fff;border:0;border-radius:999px;
+         padding:10px 30px;font-size:16px;cursor:pointer;letter-spacing:2px}
+  button:hover{filter:brightness(1.15)}
+  #bar{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:center}
+  #bar button{padding:7px 18px;font-size:13px;background:#232f66}
+  .help{margin-top:10px;font-size:12px;color:#8b97c9;line-height:1.8;text-align:center;max-width:520px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px;margin:0 2px}
+</style>
+</head>
+<body>
+<h1>打砖块 · <span class="rb">彩虹关卡</span></h1>
+<div class="sub">多硬度砖 · 激光 / 加宽 / 多球道具 · 3 关</div>
+<div id="hud">
+  <span class="chip">关卡 <b id="hLevel">1 / 3</b></span>
+  <span class="chip">分数 <b id="hScore">0</b></span>
+  <span class="chip">生命 <b id="hLives">♥♥♥</b></span>
+  <span class="chip">剩余砖 <b id="hLeft">0</b></span>
+  <span class="chip">道具 <b id="hPower">—</b></span>
+</div>
+<div id="wrap">
+  <canvas id="game" width="480" height="640"></canvas>
+  <div id="overlay">
+    <div id="ovTitle">彩虹关卡</div>
+    <div id="ovText">移动挡板接球，击碎全部可破砖块过关。
+灰蓝砖要打两下，灰黑砖打不破。</div>
+    <button id="ovBtn">开始游戏</button>
+  </div>
+</div>
+<div id="bar">
+  <button id="btnPause">暂停 (P)</button>
+  <button id="btnRestart">重开 (R)</button>
+  <button id="btnSound">音效：开</button>
+</div>
+<div class="help">
+  操作：鼠标 / 触摸移动挡板，← → 方向键也可以；空格或点击发球，激光状态下空格/点击发射激光。<br>
+  <span class="dot" style="background:#ff5a5a"></span>彩虹砖一击碎（10 分）
+  <span class="dot" style="background:#7d8fb3"></span>硬砖两击碎（打中 5 分，击碎 20 分）
+  <span class="dot" style="background:#3a4152"></span>钢砖不可破<br>
+  道具：<b style="color:#ff6b9d">L 激光</b> 10 秒 · <b style="color:#4dd2ff">W 加宽</b> 12 秒 · <b style="color:#ffe14d">M 多球</b> 一球变三球
+</div>
+
+<script>
+"use strict";
+/*CORE-BEGIN*/
+/* ===== 纯逻辑核心（无 DOM 依赖，可抽取到 Node 测试） ===== */
+var Core = (function () {
+  var W = 480, H = 640;
+  var COLS = 12, BRICK_W = 36, BRICK_H = 20, GAP = 3;
+  var FIELD_X = (W - (COLS * BRICK_W + (COLS - 1) * GAP)) / 2; // 7.5
+  var FIELD_Y = 72;
+  var PADDLE_Y = H - 44, PADDLE_H = 12, PADDLE_W = 84, PADDLE_WIDE_W = 134;
+  var BALL_R = 7, BALL_SPEED = 330;
+  var LASER_TIME = 10, WIDE_TIME = 12, LASER_COOLDOWN = 0.25, MAX_BALLS = 6;
+
+  /* 关卡数据：每字符一砖。R/O/Y/G/B/I/V=彩虹一击砖，H=两击硬砖，
+     X=不可破钢砖，l/w/m=一击砖且掉激光/加宽/多球道具，.=空 */
+  var LEVELS = [
+    { name: "第 1 关 · 彩虹桥", rows: [
+      "RRRRRRRRRRRR",
+      "OOOOOlOOOOOO",
+      "YYYYYYYYYYYY",
+      "GGGGGwGGGGGG",
+      "BBBBBBBBBBBB",
+      "IIIIImIIIIII",
+      "VVVVVVVVVVVV"
+    ]},
+    { name: "第 2 关 · 硬砖棋盘", rows: [
+      "H.R.H.R.H.R.",
+      ".O.H.O.H.O.H",
+      "Y.H.YlY.H.Y.",
+      ".G.H.G.H.G.H",
+      "B.H.BwB.H.B.",
+      ".I.H.I.H.I.H",
+      "V.H.VmV.H.V.",
+      "X..X....X..X"
+    ]},
+    { name: "第 3 关 · 彩虹要塞", rows: [
+      "XXHHHHHHHHXX",
+      "XHRRRRRRRRHX",
+      "XHOlOOwOOOHX",
+      "XHYYYYYYYYHX",
+      "X.GGHHHHGG.X",
+      "X.BBBBBBBB.X",
+      "X.IIImIIII.X",
+      "XHVVVVVVVVHX",
+      "XXHHHHHHHHXX"
+    ]}
+  ];
+
+  var RAINBOW = { R:"#ff5a5a", O:"#ff9f43", Y:"#ffe14d", G:"#5ad66f",
+                  B:"#4db8ff", I:"#5a7bff", V:"#a06bff" };
+
+  function brickFromChar(ch, col, row) {
+    var base = { col: col, row: row,
+      x: FIELD_X + col * (BRICK_W + GAP), y: FIELD_Y + row * (BRICK_H + GAP),
+      w: BRICK_W, h: BRICK_H, alive: true, drop: null };
+    if (RAINBOW[ch]) { base.kind = "normal"; base.hp = 1; base.color = RAINBOW[ch]; }
+    else if (ch === "H") { base.kind = "hard"; base.hp = 2; base.color = "#7d8fb3"; }
+    else if (ch === "X") { base.kind = "steel"; base.hp = Infinity; base.color = "#3a4152"; }
+    else if (ch === "l" || ch === "w" || ch === "m") {
+      base.kind = "normal"; base.hp = 1; base.color = "#ffd9ec";
+      base.drop = ch === "l" ? "laser" : ch === "w" ? "wide" : "multi";
+    } else return null;
+    base.maxHp = base.hp;
+    return base;
+  }
+
+  function loadLevel(idx) {
+    var def = LEVELS[idx], bricks = [];
+    def.rows.forEach(function (line, r) {
+      line.split("").forEach(function (ch, c) {
+        var b = brickFromChar(ch, c, r);
+        if (b) bricks.push(b);
+      });
+    });
+    return bricks;
+  }
+
+  function breakableLeft(bricks) {
+    return bricks.filter(function (b) { return b.alive && b.kind !== "steel"; }).length;
+  }
+
+  function newBall(x, y, vx, vy) { return { x: x, y: y, vx: vx, vy: vy, r: BALL_R }; }
+
+  function createGame() {
+    var s = { level: 0, score: 0, lives: 3, status: "ready", // ready|playing|paused|clear|over|win
+              paddleX: W / 2, paddleW: PADDLE_W, bricks: [], balls: [],
+              powerups: [], beams: [], laserT: 0, wideT: 0, laserCd: 0,
+              time: 0, events: [] };
+    startLevel(s, 0);
+    return s;
+  }
+
+  function startLevel(s, idx) {
+    s.level = idx;
+    s.bricks = loadLevel(idx);
+    s.powerups = []; s.beams = [];
+    s.laserT = 0; s.wideT = 0; s.laserCd = 0; s.paddleW = PADDLE_W;
+    s.paddleX = W / 2;
+    resetBall(s);
+    s.status = "ready";
+  }
+
+  function resetBall(s) {
+    s.balls = [newBall(s.paddleX, PADDLE_Y - BALL_R - 1, 0, 0)];
+  }
+
+  function launch(s) {
+    if (s.status !== "ready") return false;
+    var a = -Math.PI / 3; // 60° 向右上
+    s.balls[0].vx = Math.cos(a) * BALL_SPEED;
+    s.balls[0].vy = Math.sin(a) * BALL_SPEED;
+    s.status = "playing";
+    return true;
+  }
+
+  function movePaddle(s, x) {
+    var half = s.paddleW / 2;
+    s.paddleX = Math.max(half, Math.min(W - half, x));
+    if (s.status === "ready" && s.balls.length) {
+      s.balls[0].x = s.paddleX; s.balls[0].y = PADDLE_Y - BALL_R - 1;
+    }
+  }
+
+  function damageBrick(s, b, viaLaser) {
+    if (!b.alive || b.kind === "steel") return 0;
+    b.hp -= 1;
+    if (b.hp > 0) { s.score += 5; s.events.push({ t: "crack", brick: b }); return 5; }
+    b.alive = false;
+    var pts = b.kind === "hard" ? 20 : 10;
+    s.score += pts;
+    s.events.push({ t: "break", brick: b, viaLaser: !!viaLaser });
+    if (b.drop) s.powerups.push({ kind: b.drop, x: b.x + b.w / 2, y: b.y + b.h / 2, vy: 150 });
+    if (breakableLeft(s.bricks) === 0) {
+      s.status = s.level >= LEVELS.length - 1 ? "win" : "clear";
+      s.events.push({ t: s.status });
+    }
+    return pts;
+  }
+
+  function applyPowerup(s, kind) {
+    if (kind === "laser") s.laserT = LASER_TIME;
+    else if (kind === "wide") { s.wideT = WIDE_TIME; s.paddleW = PADDLE_WIDE_W; }
+    else if (kind === "multi") {
+      var src = s.balls.slice();
+      for (var i = 0; i < src.length && s.balls.length < MAX_BALLS; i++) {
+        [-0.5, 0.5].forEach(function (da) {
+          if (s.balls.length >= MAX_BALLS) return;
+          var b = src[i], sp = Math.hypot(b.vx, b.vy) || BALL_SPEED;
+          var ang = Math.atan2(b.vy, b.vx) + da;
+          s.balls.push(newBall(b.x, b.y, Math.cos(ang) * sp, Math.sin(ang) * sp));
+        });
+      }
+    }
+    s.events.push({ t: "powerup", kind: kind });
+  }
+
+  function fireLaser(s) {
+    if (s.status !== "playing" || s.laserT <= 0 || s.laserCd > 0) return 0;
+    s.laserCd = LASER_COOLDOWN;
+    var hits = 0, half = s.paddleW / 2;
+    [s.paddleX - half + 6, s.paddleX + half - 6].forEach(function (bx) {
+      var target = null;
+      s.bricks.forEach(function (b) {
+        if (b.alive && bx >= b.x && bx <= b.x + b.w && b.y + b.h < PADDLE_Y) {
+          if (!target || b.y > target.y) target = b;
+        }
+      });
+      var topY = target ? target.y + target.h : 0;
+      s.beams.push({ x: bx, y1: topY, y2: PADDLE_Y, ttl: 0.09 });
+      if (target && target.kind !== "steel") { damageBrick(s, target, true); hits++; }
+      else if (target) s.events.push({ t: "steelHit", brick: target });
+    });
+    s.events.push({ t: "laser" });
+    return hits;
+  }
+
+  function collideBrick(s, ball) {
+    for (var i = 0; i < s.bricks.length; i++) {
+      var b = s.bricks[i];
+      if (!b.alive) continue;
+      var nx = Math.max(b.x, Math.min(ball.x, b.x + b.w));
+      var ny = Math.max(b.y, Math.min(ball.y, b.y + b.h));
+      var dx = ball.x - nx, dy = ball.y - ny;
+      if (dx * dx + dy * dy > ball.r * ball.r) continue;
+      // 按最小穿透轴反弹
+      var penL = (ball.x + ball.r) - b.x, penR = (b.x + b.w) - (ball.x - ball.r);
+      var penT = (ball.y + ball.r) - b.y, penB = (b.y + b.h) - (ball.y - ball.r);
+      var minPen = Math.min(penL, penR, penT, penB);
+      if (minPen === penL || minPen === penR) ball.vx = -ball.vx;
+      else ball.vy = -ball.vy;
+      if (b.kind === "steel") s.events.push({ t: "steelHit", brick: b });
+      else damageBrick(s, b, false);
+      return b;
+    }
+    return null;
+  }
+
+  function step(s, dt) {
+    if (s.status !== "playing") return s;
+    s.time += dt;
+    if (s.laserT > 0) s.laserT = Math.max(0, s.laserT - dt);
+    if (s.laserCd > 0) s.laserCd = Math.max(0, s.laserCd - dt);
+    if (s.wideT > 0) {
+      s.wideT = Math.max(0, s.wideT - dt);
+      if (s.wideT === 0) s.paddleW = PADDLE_W;
+    }
+    s.beams = s.beams.filter(function (bm) { bm.ttl -= dt; return bm.ttl > 0; });
+
+    // 道具下落与接取
+    s.powerups = s.powerups.filter(function (p) {
+      p.y += p.vy * dt;
+      var half = s.paddleW / 2;
+      if (p.y >= PADDLE_Y - 6 && p.y <= PADDLE_Y + PADDLE_H + 8 &&
+          p.x >= s.paddleX - half - 8 && p.x <= s.paddleX + half + 8) {
+        applyPowerup(s, p.kind); return false;
+      }
+      return p.y < H + 20;
+    });
+
+    // 球运动（子步防穿透）
+    var steps = Math.max(1, Math.ceil(dt / (1 / 240)));
+    var sdt = dt / steps;
+    for (var k = 0; k < steps && s.status === "playing"; k++) {
+      for (var i = s.balls.length - 1; i >= 0; i--) {
+        var ball = s.balls[i];
+        ball.x += ball.vx * sdt; ball.y += ball.vy * sdt;
+        if (ball.x < ball.r) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); }
+        if (ball.x > W - ball.r) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx); }
+        if (ball.y < ball.r) { ball.y = ball.r; ball.vy = Math.abs(ball.vy); }
+        // 挡板反弹：落点偏移决定角度（最大 65°）
+        var half2 = s.paddleW / 2;
+        if (ball.vy > 0 && ball.y + ball.r >= PADDLE_Y && ball.y < PADDLE_Y + PADDLE_H + ball.r &&
+            ball.x >= s.paddleX - half2 - ball.r && ball.x <= s.paddleX + half2 + ball.r) {
+          var off = Math.max(-1, Math.min(1, (ball.x - s.paddleX) / half2));
+          var ang = -Math.PI / 2 + off * (65 * Math.PI / 180);
+          var sp = Math.hypot(ball.vx, ball.vy) || BALL_SPEED;
+          ball.vx = Math.cos(ang) * sp; ball.vy = Math.sin(ang) * sp;
+          ball.y = PADDLE_Y - ball.r - 0.5;
+          s.events.push({ t: "paddle" });
+        }
+        collideBrick(s, ball);
+        if (ball.y - ball.r > H) s.balls.splice(i, 1);
+      }
+      if (s.balls.length === 0 && s.status === "playing") {
+        s.lives -= 1;
+        s.events.push({ t: "loseBall", lives: s.lives });
+        if (s.lives <= 0) { s.status = "over"; s.events.push({ t: "over" }); }
+        else { s.laserT = 0; s.wideT = 0; s.paddleW = PADDLE_W; resetBall(s); s.status = "ready"; }
+      }
+    }
+    return s;
+  }
+
+  function nextLevel(s) {
+    if (s.status !== "clear") return false;
+    startLevel(s, s.level + 1);
+    return true;
+  }
+
+  return { W: W, H: H, COLS: COLS, BRICK_W: BRICK_W, BRICK_H: BRICK_H, GAP: GAP,
+    FIELD_X: FIELD_X, FIELD_Y: FIELD_Y, PADDLE_Y: PADDLE_Y, PADDLE_H: PADDLE_H,
+    PADDLE_W: PADDLE_W, PADDLE_WIDE_W: PADDLE_WIDE_W, BALL_R: BALL_R,
+    BALL_SPEED: BALL_SPEED, LASER_TIME: LASER_TIME, WIDE_TIME: WIDE_TIME,
+    MAX_BALLS: MAX_BALLS, LEVELS: LEVELS, RAINBOW: RAINBOW,
+    loadLevel: loadLevel, breakableLeft: breakableLeft, createGame: createGame,
+    startLevel: startLevel, launch: launch, movePaddle: movePaddle, step: step,
+    damageBrick: damageBrick, applyPowerup: applyPowerup, fireLaser: fireLaser,
+    nextLevel: nextLevel };
+})();
+/*CORE-END*/
+
+/* ===== 渲染与输入层（浏览器） ===== */
+(function () {
+  var cv = document.getElementById("game"), ctx = cv.getContext("2d");
+  var s = Core.createGame();
+  var particles = [], soundOn = true, audio = null, keys = {};
+  var $ = function (id) { return document.getElementById(id); };
+
+  function beep(freq, dur) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = freq; o.type = "square";
+      g.gain.setValueAtTime(0.05, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+      o.connect(g); g.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + dur);
+    } catch (e) { /* 无音频环境静默 */ }
+  }
+
+  function overlay(title, text, btn) {
+    $("ovTitle").textContent = title; $("ovText").textContent = text;
+    $("ovBtn").textContent = btn; $("overlay").classList.remove("hidden");
+  }
+  function hideOverlay() { $("overlay").classList.add("hidden"); }
+
+  function showState() {
+    if (s.status === "ready")
+      overlay(Core.LEVELS[s.level].name, "分数 " + s.score + " · 生命 " + s.lives + "\n空格或点击发球", "发球");
+    else if (s.status === "clear")
+      overlay("过关！", Core.LEVELS[s.level].name + " 完成\n当前分数 " + s.score, "下一关");
+    else if (s.status === "win")
+      overlay("🏆 通关！", "三关全部完成\n最终分数 " + s.score, "再来一局");
+    else if (s.status === "over")
+      overlay("游戏结束", "停在 " + Core.LEVELS[s.level].name + "\n最终分数 " + s.score, "重新开始");
+    else if (s.status === "paused")
+      overlay("已暂停", "分数 " + s.score, "继续");
+    else hideOverlay();
+  }
+
+  function primaryAction() {
+    if (s.status === "ready") { Core.launch(s); hideOverlay(); }
+    else if (s.status === "clear") { Core.nextLevel(s); showState(); }
+    else if (s.status === "win" || s.status === "over") { s = Core.createGame(); showState(); }
+    else if (s.status === "paused") { s.status = "playing"; hideOverlay(); }
+    else if (s.status === "playing" && s.laserT > 0) Core.fireLaser(s);
+  }
+  $("ovBtn").addEventListener("click", primaryAction);
+  $("btnPause").addEventListener("click", function () {
+    if (s.status === "playing") { s.status = "paused"; showState(); }
+    else if (s.status === "paused") primaryAction();
+  });
+  $("btnRestart").addEventListener("click", function () { s = Core.createGame(); showState(); });
+  $("btnSound").addEventListener("click", function () {
+    soundOn = !soundOn; this.textContent = "音效：" + (soundOn ? "开" : "关");
+  });
+
+  function pointerX(e) {
+    var r = cv.getBoundingClientRect();
+    var cx = (e.touches ? e.touches[0].clientX : e.clientX);
+    return (cx - r.left) / r.width * Core.W;
+  }
+  cv.addEventListener("mousemove", function (e) { Core.movePaddle(s, pointerX(e)); });
+  cv.addEventListener("touchmove", function (e) { e.preventDefault(); Core.movePaddle(s, pointerX(e)); }, { passive: false });
+  cv.addEventListener("mousedown", function () { if (s.status === "playing" || s.status === "ready") primaryAction(); });
+  cv.addEventListener("touchstart", function (e) { Core.movePaddle(s, pointerX(e)); }, { passive: true });
+  document.addEventListener("keydown", function (e) {
+    keys[e.key] = true;
+    if (e.key === " ") { e.preventDefault(); primaryAction(); }
+    if (e.key === "p" || e.key === "P") $("btnPause").click();
+    if (e.key === "r" || e.key === "R") $("btnRestart").click();
+  });
+  document.addEventListener("keyup", function (e) { keys[e.key] = false; });
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+
+  function draw() {
+    var g = ctx.createLinearGradient(0, 0, 0, Core.H);
+    g.addColorStop(0, "#141c45"); g.addColorStop(1, "#0c1230");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, Core.W, Core.H);
+    ctx.fillStyle = "rgba(255,255,255,.05)";
+    for (var i = 0; i < 40; i++)
+      ctx.fillRect((i * 97) % Core.W, (i * 173) % Core.H, 2, 2);
+
+    s.bricks.forEach(function (b) {
+      if (!b.alive) return;
+      ctx.fillStyle = b.color;
+      roundRect(b.x, b.y, b.w, b.h, 4); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.35)";
+      roundRect(b.x + 2, b.y + 2, b.w - 4, 5, 2); ctx.fill();
+      if (b.kind === "steel") {
+        ctx.strokeStyle = "#aab4c8"; ctx.lineWidth = 1.5;
+        ctx.strokeRect(b.x + 4, b.y + 4, b.w - 8, b.h - 8);
+      }
+      if (b.kind === "hard" && b.hp < b.maxHp) {
+        ctx.strokeStyle = "rgba(20,26,48,.85)"; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(b.x + 6, b.y + 3); ctx.lineTo(b.x + 15, b.y + 10);
+        ctx.lineTo(b.x + 10, b.y + 17); ctx.moveTo(b.x + 15, b.y + 10);
+        ctx.lineTo(b.x + 26, b.y + 6); ctx.stroke();
+      }
+      if (b.drop) {
+        ctx.fillStyle = "#8a2a5b"; ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(b.drop === "laser" ? "L" : b.drop === "wide" ? "W" : "M",
+                     b.x + b.w / 2, b.y + b.h / 2 + 0.5);
+      }
+    });
+
+    var pmeta = { laser: ["L", "#ff6b9d"], wide: ["W", "#4dd2ff"], multi: ["M", "#ffe14d"] };
+    s.powerups.forEach(function (p) {
+      ctx.fillStyle = pmeta[p.kind][1];
+      ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#141c45"; ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(pmeta[p.kind][0], p.x, p.y + 0.5);
+    });
+
+    s.beams.forEach(function (bm) {
+      ctx.strokeStyle = "rgba(255,80,140,.9)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(bm.x, bm.y2); ctx.lineTo(bm.x, bm.y1); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,200,225,.8)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(bm.x, bm.y2); ctx.lineTo(bm.x, bm.y1); ctx.stroke();
+    });
+
+    particles = particles.filter(function (p) {
+      p.x += p.vx; p.y += p.vy; p.vy += 0.12; p.life -= 1;
+      if (p.life <= 0) return false;
+      ctx.globalAlpha = Math.min(1, p.life / 22); ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 4, 4); ctx.globalAlpha = 1;
+      return true;
+    });
+
+    var half = s.paddleW / 2;
+    var pg = ctx.createLinearGradient(s.paddleX - half, 0, s.paddleX + half, 0);
+    pg.addColorStop(0, "#4db8ff"); pg.addColorStop(0.5, "#d8f4ff"); pg.addColorStop(1, "#4db8ff");
+    ctx.fillStyle = pg;
+    roundRect(s.paddleX - half, Core.PADDLE_Y, s.paddleW, Core.PADDLE_H, 6); ctx.fill();
+    if (s.laserT > 0) {
+      ctx.fillStyle = "#ff6b9d";
+      ctx.fillRect(s.paddleX - half + 2, Core.PADDLE_Y - 7, 8, 8);
+      ctx.fillRect(s.paddleX + half - 10, Core.PADDLE_Y - 7, 8, 8);
+    }
+
+    s.balls.forEach(function (b) {
+      var bg = ctx.createRadialGradient(b.x - 2, b.y - 2, 1, b.x, b.y, b.r);
+      bg.addColorStop(0, "#ffffff"); bg.addColorStop(1, "#ffd94d");
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  function hud() {
+    $("hLevel").textContent = (s.level + 1) + " / " + Core.LEVELS.length;
+    $("hScore").textContent = s.score;
+    $("hLives").textContent = s.lives > 0 ? new Array(s.lives + 1).join("♥") : "—";
+    $("hLeft").textContent = Core.breakableLeft(s.bricks);
+    var parts = [];
+    if (s.laserT > 0) parts.push("激光 " + Math.ceil(s.laserT) + "s");
+    if (s.wideT > 0) parts.push("加宽 " + Math.ceil(s.wideT) + "s");
+    if (s.balls.length > 1) parts.push(s.balls.length + " 球");
+    $("hPower").textContent = parts.length ? parts.join(" · ") : "—";
+  }
+
+  var last = performance.now(), prevStatus = s.status;
+  function frame(now) {
+    var dt = Math.min(0.033, (now - last) / 1000); last = now;
+    if (keys["ArrowLeft"]) Core.movePaddle(s, s.paddleX - 460 * dt);
+    if (keys["ArrowRight"]) Core.movePaddle(s, s.paddleX + 460 * dt);
+    Core.step(s, dt);
+    s.events.splice(0).forEach(function (ev) {
+      if (ev.t === "break") {
+        beep(660, 0.07);
+        for (var i = 0; i < 10; i++)
+          particles.push({ x: ev.brick.x + ev.brick.w / 2, y: ev.brick.y + ev.brick.h / 2,
+            vx: (Math.random() - 0.5) * 4, vy: (Math.random() - 0.7) * 4,
+            life: 26, color: ev.brick.color });
+      }
+      else if (ev.t === "crack") beep(330, 0.06);
+      else if (ev.t === "steelHit") beep(180, 0.05);
+      else if (ev.t === "paddle") beep(440, 0.04);
+      else if (ev.t === "powerup") beep(880, 0.12);
+      else if (ev.t === "laser") beep(1200, 0.05);
+      else if (ev.t === "loseBall") beep(140, 0.25);
+    });
+    if (s.status !== prevStatus) { prevStatus = s.status; showState(); }
+    draw(); hud();
+    requestAnimationFrame(frame);
+  }
+  showState();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
